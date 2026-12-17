@@ -40,8 +40,9 @@ cd moneyNote
 
 ## 🖼️ 界面预览
 
-<img width="655" height="1125" alt="8f68e3d4024920c21776f14de35b330c" src="https://github.com/user-attachments/assets/51be4c78-b9ff-4b6b-968b-0e7ce09c837c" />
-<img width="645" height="1204" alt="6063af4c6a1c25f5619282c68af61da2" src="https://github.com/user-attachments/assets/fcc2cf01-6c2b-483f-9938-1fa7e2b7707b" />
+> 采用 **Pastelblock（柔彩块状卡片）** 移动端优先设计重塑，内置 6 日支出波动、预算进度与本地演示账本。
+
+![moneyNote 极简记账仪表盘](docs/screenshots/pastelblock-dashboard.png)
 
 ---
 
