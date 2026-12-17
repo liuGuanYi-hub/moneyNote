@@ -1,8 +1,13 @@
 import { useAuthStore } from '../stores/authStore';
+import { handleDemoApi } from './demoData';
 
 const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8080/api';
 
 export const apiFetch = async (path, { method = 'GET', body, auth = false } = {}) => {
+    if (useAuthStore.getState().isDemo) {
+        return handleDemoApi(path, { method, body });
+    }
+
     try {
         const headers = { 'Content-Type': 'application/json' };
         if (auth) {

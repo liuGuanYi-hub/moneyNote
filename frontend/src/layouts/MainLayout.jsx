@@ -11,26 +11,56 @@ const MainLayout = () => {
       <Outlet />
 
       {showNavBar && (
-        <div className="tab-bar" id="nav-bar">
-          <div className={`tab-item ${location.pathname === '/' ? 'active' : ''}`} onClick={() => navigate('/')}>
-            <i className="fas fa-home"></i><span>明细</span>
-          </div>
-          <div className={`tab-item ${location.pathname === '/statistics' ? 'active' : ''}`} onClick={() => navigate('/statistics')}>
-            <i className="fas fa-chart-pie"></i><span>统计</span>
+        <nav className="notch-dock" id="nav-bar" aria-label="主导航">
+          <button
+            type="button"
+            className={`dock-item ${location.pathname === '/' ? 'active' : ''}`}
+            onClick={() => navigate('/')}
+          >
+            <i className="fas fa-receipt" style={{ fontSize: 16 }}></i>
+            <span>明细</span>
+          </button>
+
+          <button
+            type="button"
+            className={`dock-item ${location.pathname === '/statistics' ? 'active' : ''}`}
+            onClick={() => navigate('/statistics')}
+          >
+            <i className="fas fa-chart-pie" style={{ fontSize: 16 }}></i>
+            <span>统计</span>
+          </button>
+
+          <div
+            className="dock-center-wrap"
+            role="button"
+            tabIndex={0}
+            aria-label="记一笔"
+            onClick={() => navigate('/record')}
+            onKeyDown={(e) => e.key === 'Enter' && navigate('/record')}
+          >
+            <div className="notch-home">
+              <i className="fas fa-plus"></i>
+            </div>
           </div>
 
-          <div className="tab-item-center" onClick={() => navigate('/record')}>
-            <div className="add-btn-wrapper"><i className="fas fa-plus"></i></div>
-            <span className="center-text">记一笔</span>
-          </div>
+          <button
+            type="button"
+            className={`dock-item ${location.pathname === '/discover' ? 'active' : ''}`}
+            onClick={() => navigate('/discover')}
+          >
+            <i className="fas fa-compass" style={{ fontSize: 16 }}></i>
+            <span>发现</span>
+          </button>
 
-          <div className={`tab-item ${location.pathname === '/discover' ? 'active' : ''}`} onClick={() => navigate('/discover')}>
-            <i className="fas fa-compass"></i><span>发现</span>
-          </div>
-          <div className={`tab-item ${location.pathname === '/user' ? 'active' : ''}`} onClick={() => navigate('/user')}>
-            <i className="fas fa-user"></i><span>我的</span>
-          </div>
-        </div>
+          <button
+            type="button"
+            className={`dock-item ${location.pathname === '/user' ? 'active' : ''}`}
+            onClick={() => navigate('/user')}
+          >
+            <i className="fas fa-user" style={{ fontSize: 16 }}></i>
+            <span>我的</span>
+          </button>
+        </nav>
       )}
       <ToastContainer />
     </div>

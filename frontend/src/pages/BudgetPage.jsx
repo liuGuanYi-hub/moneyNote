@@ -4,6 +4,8 @@ import { apiFetch } from '../services/api';
 import { useCategoryStore } from '../stores/categoryStore';
 import { toast } from '../stores/toastStore';
 
+const CARD_VARIANTS = ['pb-mint-card', 'pb-lilac-card', 'pb-butter-card'];
+
 const BudgetPage = () => {
   const navigate = useNavigate();
   const categories = useCategoryStore(s => s.expense);
@@ -54,12 +56,12 @@ const BudgetPage = () => {
         method: 'PUT',
         auth: true,
         body: {
-          categoryId: editingBudget.categoryId,
+          categoryId: editingBudget.categoryId || editingBudget.id,
           month: monthStr,
-          amount: amount
+          amount
         }
       });
-      toast.success('预算已设置');
+      toast.success('预算已更新');
       setEditingBudget(null);
       loadBudgets();
     } catch (e) {
@@ -83,28 +85,34 @@ const BudgetPage = () => {
     return map;
   }, [budgets]);
 
-  const totalBudget = useMemo(() => {
-    return budgets.reduce((sum, b) => sum + parseFloat(b.budgetAmount || 0), 0);
-  }, [budgets]);
+  const totalBudget = useMemo(
+    () => budgets.reduce((sum, b) => sum + parseFloat(b.budgetAmount || 0), 0),
+    [budgets]
+  );
 
-  const totalSpent = useMemo(() => {
-    // aggregate spent from all records within budgeted categories (approximate)
-    return budgets.reduce((sum, b) => sum + parseFloat(b.spent || 0), 0);
-  }, [budgets]);
+  const totalSpent = useMemo(
+    () => budgets.reduce((sum, b) => sum + parseFloat(b.spent || 0), 0),
+    [budgets]
+  );
 
-  // Merge categories with budget data
   const budgetCategories = useMemo(() => {
-    return categories.map(cat => {
-      const budget = budgetMap[cat.id];
-      return {
-        ...cat,
-        budgetAmount: budget ? parseFloat(budget.budgetAmount) : 0,
-        spent: budget ? parseFloat(budget.spent) : 0,
-        percentage: budget ? budget.percentage : 0,
-        hasBudget: !!budget
-      };
-    }).sort((a, b) => b.budgetAmount - a.budgetAmount);
+    return categories
+      .map(cat => {
+        const budget = budgetMap[cat.id];
+        return {
+          ...cat,
+          budgetId: budget?.id,
+          budgetAmount: budget ? parseFloat(budget.budgetAmount) : 0,
+          spent: budget ? parseFloat(budget.spent) : 0,
+          percentage: budget ? budget.percentage : 0,
+          hasBudget: !!budget
+        };
+      })
+      .sort((a, b) => b.budgetAmount - a.budgetAmount);
   }, [categories, budgetMap]);
+
+  const budgetedList = budgetCategories.filter(c => c.hasBudget);
+  const unbudgetedList = budgetCategories.filter(c => !c.hasBudget);
 
   const startEditing = (cat) => {
     setEditingBudget(cat);
@@ -112,144 +120,154 @@ const BudgetPage = () => {
   };
 
   return (
-    <div id="page-budgets" className="page-fullscreen" style={{ display: 'flex' }}>
+    <div id="page-budgets" className="page-fullscreen">
       <div className="common-header">
-        <i className="fas fa-chevron-left back-btn" onClick={() => navigate('/user')}></i>
-        <div className="header-title">预算管理</div>
-        <div style={{ width: '25px' }}></div>
+        <span className="back-btn" onClick={() => navigate('/user')}>
+          <i className="fas fa-chevron-left"></i>
+        </span>
+        <div className="header-title">分类预算</div>
+        <div style={{ width: 34 }}></div>
       </div>
 
-      <div style={{ flex: 1, overflowY: 'auto', padding: '15px' }}>
-        {/* Month selector */}
-        <div style={{
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          background: 'var(--card-bg)', borderRadius: 12, padding: '12px 16px',
-          marginBottom: 15, boxShadow: '0 2px 8px var(--shadow-color)'
-        }}>
-          <i className="fas fa-chevron-left" style={{ cursor: 'pointer', color: 'var(--text-sub)', fontSize: 18 }} onClick={() => toggleMonth(-1)}></i>
-          <span style={{ fontSize: 18, fontWeight: 600, color: 'var(--text-main)' }}>{currentYear}年{currentMonth}月</span>
-          <i className="fas fa-chevron-right" style={{ cursor: 'pointer', color: 'var(--text-sub)', fontSize: 18 }} onClick={() => toggleMonth(1)}></i>
+      <div className="page" style={{ paddingBottom: 32 }}>
+        {/* Month Stepper */}
+        <div className="pb-surface-card" style={{ padding: '10px 14px' }}>
+          <div className="pb-spread">
+            <button type="button" className="pb-icon-btn" onClick={() => toggleMonth(-1)}>
+              <i className="fas fa-chevron-left"></i>
+            </button>
+            <b style={{ fontSize: 16 }}>{currentYear}年{currentMonth}月</b>
+            <button type="button" className="pb-icon-btn" onClick={() => toggleMonth(1)}>
+              <i className="fas fa-chevron-right"></i>
+            </button>
+          </div>
         </div>
 
-        {/* Total summary */}
-        <div className="card" style={{ marginBottom: 15 }}>
-          <div style={{ fontSize: 14, color: 'var(--text-sub)', marginBottom: 8 }}>本月预算总额</div>
-          <div style={{ fontSize: 28, fontWeight: 'bold', color: 'var(--text-main)' }}>
-            ¥{totalBudget.toFixed(2)}
-            <span style={{ fontSize: 14, fontWeight: 400, color: 'var(--text-sub)', marginLeft: 10 }}>
+        {/* Total Summary Pastel Card */}
+        <div className="pb-butter-card">
+          <div className="pb-spread">
+            <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--pb-ink-2)' }}>本月预算总额</span>
+            <span className="pb-tag t-num">
+              {totalBudget > 0 ? `${((totalSpent / totalBudget) * 100).toFixed(0)}%` : '未设置'}
+            </span>
+          </div>
+          <div className="pb-spread" style={{ alignItems: 'baseline' }}>
+            <div className="t-num" style={{ fontSize: 28, fontWeight: 750 }}>¥{totalBudget.toFixed(2)}</div>
+            <span className="t-num" style={{ fontSize: 13, color: 'var(--pb-ink-2)' }}>
               已用 ¥{totalSpent.toFixed(2)}
             </span>
           </div>
           {totalBudget > 0 && (
-            <div style={{ marginTop: 12 }}>
-              <div className="budget-progress-bg">
+            <>
+              <div className="pb-progress-track">
                 <div
-                  className={`budget-progress-bar ${totalSpent > totalBudget ? 'over-budget' : ''}`}
+                  className={`pb-progress-fill ${totalSpent > totalBudget ? 'is-over' : ''}`}
                   style={{ width: `${Math.min(100, (totalSpent / totalBudget) * 100)}%` }}
                 ></div>
               </div>
-              <div className="budget-progress-text">
-                <span>{((totalSpent / totalBudget) * 100).toFixed(1)}%</span>
-                <span>{totalSpent > totalBudget ? `超支 ¥${(totalSpent - totalBudget).toFixed(2)}` : `剩余 ¥${(totalBudget - totalSpent).toFixed(2)}`}</span>
+              <div className="pb-spread" style={{ fontSize: 12, color: 'var(--pb-ink-2)' }}>
+                <span>预算控制状态</span>
+                <span className="t-num" style={{ fontWeight: 700, color: totalSpent > totalBudget ? 'var(--pb-danger)' : 'var(--pb-ink)' }}>
+                  {totalSpent > totalBudget
+                    ? `超支 ¥${(totalSpent - totalBudget).toFixed(2)}`
+                    : `剩余 ¥${(totalBudget - totalSpent).toFixed(2)}`}
+                </span>
               </div>
-            </div>
+            </>
           )}
         </div>
 
-        {/* Category budgets */}
-        <div className="card" style={{ marginBottom: 80 }}>
-          <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--text-main)', marginBottom: 5 }}>分类预算</div>
-          <div style={{ fontSize: 13, color: 'var(--text-sub)', marginBottom: 15 }}>点击分类设置预算金额</div>
-
-          {loading && budgetCategories.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: 30, color: 'var(--text-sub)' }}>
-              <i className="fas fa-spinner fa-spin"></i> 加载中...
-            </div>
-          ) : budgetCategories.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: 30, color: 'var(--text-sub)' }}>
-              暂无支出分类数据
-            </div>
-          ) : (
-            budgetCategories.map(cat => (
-              <div key={cat.id}>
-                <div className="budget-category-row" onClick={() => startEditing(cat)}>
-                  <div className="cat-icon-sm">
-                    <i className={`fas ${cat.icon}`} style={{ color: 'var(--text-main)' }}></i>
+        {/* Budgeted Categories in Pastelblock Mint / Lilac / Butter Cards */}
+        {loading && budgetCategories.length === 0 ? (
+          <div className="pb-surface-card" style={{ textAlign: 'center', color: 'var(--pb-muted)' }}>
+            加载预算中...
+          </div>
+        ) : (
+          <>
+            {budgetedList.map((cat, index) => (
+              <div
+                key={cat.id}
+                className={CARD_VARIANTS[index % CARD_VARIANTS.length]}
+                style={{ cursor: 'pointer' }}
+                onClick={() => startEditing(cat)}
+              >
+                <div className="pb-spread">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <div className="pb-icon-btn" style={{ background: 'var(--pb-bg)' }}>
+                      <i className={`fas ${cat.icon}`}></i>
+                    </div>
+                    <b style={{ fontSize: 15.5 }}>{cat.name}</b>
                   </div>
-                  <div className="cat-info">
-                    <div className="cat-name">{cat.name}</div>
-                    {cat.hasBudget && (
-                      <div className="mini-bar">
-                        <div
-                          className="mini-bar-fill"
-                          style={{
-                            width: `${Math.min(100, cat.percentage)}%`,
-                            background: cat.percentage > 100
-                              ? 'var(--danger-color)'
-                              : cat.percentage > 80
-                                ? 'var(--warning-color)'
-                                : 'var(--success-color)'
-                          }}
-                        ></div>
-                      </div>
-                    )}
-                  </div>
-                  <div className="cat-amount">
-                    {cat.hasBudget ? (
-                      <>
-                        <span className="spent">¥{cat.spent.toFixed(0)}</span> / ¥{cat.budgetAmount.toFixed(0)}
-                      </>
-                    ) : (
-                      <span style={{ color: 'var(--text-sub)', fontWeight: 400, fontSize: 13 }}>未设置</span>
-                    )}
-                  </div>
+                  <b className="t-num" style={{ fontSize: 15 }}>
+                    ¥{cat.spent.toFixed(0)} <span style={{ opacity: 0.55 }}>/ ¥{cat.budgetAmount.toFixed(0)}</span>
+                  </b>
+                </div>
+                <div className="pb-progress-track">
+                  <div
+                    className={`pb-progress-fill ${cat.percentage > 100 ? 'is-over' : cat.percentage > 80 ? 'is-warn' : ''}`}
+                    style={{ width: `${Math.min(100, cat.percentage)}%` }}
+                  ></div>
+                </div>
+                <div className="pb-spread" style={{ fontSize: 12, color: 'var(--pb-ink-2)' }}>
+                  <span>
+                    {cat.spent > cat.budgetAmount
+                      ? `超支 ¥${(cat.spent - cat.budgetAmount).toFixed(0)}`
+                      : `本月剩余 ¥${(cat.budgetAmount - cat.spent).toFixed(0)}`}
+                  </span>
+                  <span className="t-num" style={{ fontWeight: 700 }}>{cat.percentage.toFixed(0)}% · 点击调整</span>
                 </div>
               </div>
-            ))
-          )}
-        </div>
+            ))}
+
+            {unbudgetedList.length > 0 && (
+              <div className="pb-surface-card">
+                <div className="pb-spread">
+                  <b style={{ fontSize: 14.5 }}>未设置预算分类</b>
+                  <span className="pb-sub">点击添加限额</span>
+                </div>
+                <div style={{ display: 'grid', gap: 8 }}>
+                  {unbudgetedList.map(cat => (
+                    <div
+                      key={cat.id}
+                      className="record-item"
+                      onClick={() => startEditing(cat)}
+                    >
+                      <div className="cat-icon is-mint">
+                        <i className={`fas ${cat.icon}`}></i>
+                      </div>
+                      <div className="record-info">
+                        <div className="record-title">{cat.name}</div>
+                      </div>
+                      <span className="pb-pill-btn" style={{ height: 28, fontSize: 11.5 }}>+ 设预算</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </>
+        )}
       </div>
 
-      {/* Edit budget dialog */}
+      {/* Edit Budget Bottom Sheet */}
       {editingBudget && (
-        <div
-          style={{
-            position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-            background: 'var(--overlay-bg)', zIndex: 1000,
-            display: 'flex', alignItems: 'flex-end', justifyContent: 'center'
-          }}
-          onClick={() => setEditingBudget(null)}
-        >
-          <div
-            style={{
-              background: 'var(--card-bg)', width: '100%', maxWidth: 480,
-              borderRadius: '20px 20px 0 0', padding: 24,
-              animation: 'slideUp 0.3s'
-            }}
-            onClick={e => e.stopPropagation()}
-          >
-            <div style={{ textAlign: 'center', marginBottom: 20 }}>
-              <div className="cat-icon-sm" style={{ margin: '0 auto 10px', width: 48, height: 48, fontSize: 22 }}>
-                <i className={`fas ${editingBudget.icon}`} style={{ color: 'var(--text-main)' }}></i>
+        <div className="pb-sheet-backdrop" onClick={() => setEditingBudget(null)}>
+          <div className="pb-sheet" onClick={e => e.stopPropagation()}>
+            <div style={{ textAlign: 'center' }}>
+              <div className="cat-icon is-lilac" style={{ margin: '0 auto 10px', width: 48, height: 48, fontSize: 20 }}>
+                <i className={`fas ${editingBudget.icon}`}></i>
               </div>
-              <div style={{ fontSize: 18, fontWeight: 600, color: 'var(--text-main)' }}>{editingBudget.name}</div>
+              <b style={{ fontSize: 17 }}>{editingBudget.name}</b>
               {editingBudget.hasBudget && (
-                <div style={{ fontSize: 13, color: 'var(--text-sub)', marginTop: 4 }}>
-                  已花费 ¥{editingBudget.spent.toFixed(2)}
-                </div>
+                <div className="pb-sub" style={{ marginTop: 4 }}>已花费 ¥{editingBudget.spent.toFixed(2)}</div>
               )}
             </div>
 
-            <div style={{ marginBottom: 20 }}>
-              <label className="form-label" style={{ marginBottom: 8 }}>预算金额 (¥)</label>
+            <div>
+              <label className="form-label">预算金额 (¥)</label>
               <input
                 type="number"
-                className="form-input"
-                style={{
-                  fontSize: 24, fontWeight: 'bold', color: 'var(--text-main)',
-                  borderBottom: '2px solid var(--primary-color)', textAlign: 'center',
-                  padding: '12px 0'
-                }}
+                className="pb-input t-num"
+                style={{ fontSize: 22, fontWeight: 700, textAlign: 'center', height: 54 }}
                 value={editValue}
                 onChange={e => setEditValue(e.target.value)}
                 placeholder="输入金额"
@@ -259,27 +277,21 @@ const BudgetPage = () => {
               />
             </div>
 
-            <div style={{ display: 'flex', gap: 12 }}>
+            <div style={{ display: 'flex', gap: 10 }}>
               {editingBudget.hasBudget && (
                 <button
-                  style={{
-                    flex: 1, padding: 14, border: '1px solid var(--danger-color)',
-                    borderRadius: 12, background: 'transparent', color: 'var(--danger-color)',
-                    fontWeight: 600, cursor: 'pointer'
-                  }}
+                  type="button"
+                  className="btn-block is-outline"
+                  style={{ flex: 1, borderColor: 'var(--pb-danger)', color: 'var(--pb-danger)' }}
                   onClick={() => {
-                    handleDeleteBudget(editingBudget.id);
+                    handleDeleteBudget(editingBudget.budgetId || editingBudget.id);
                     setEditingBudget(null);
                   }}
                 >
                   删除预算
                 </button>
               )}
-              <button
-                className="btn-block"
-                style={{ flex: 1, marginTop: 0, boxShadow: '0 4px 10px rgba(255, 218, 68, 0.3)' }}
-                onClick={handleSetBudget}
-              >
+              <button type="button" className="btn-block" style={{ flex: 1 }} onClick={handleSetBudget}>
                 保存预算
               </button>
             </div>

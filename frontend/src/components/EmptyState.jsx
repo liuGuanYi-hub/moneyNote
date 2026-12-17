@@ -5,12 +5,10 @@ const EmptyState = ({ icon = 'fa-box-open', title, description, action }) => (
     {description && <div className="empty-desc">{description}</div>}
     {action && (
       <button
+        type="button"
+        className="pb-pill-btn is-dark"
+        style={{ marginTop: 14 }}
         onClick={action.onClick}
-        style={{
-          marginTop: 16, padding: '10px 24px', background: 'var(--primary-color)',
-          border: 'none', borderRadius: 20, fontWeight: 600, fontSize: 14,
-          color: '#333', cursor: 'pointer'
-        }}
       >
         {action.label}
       </button>

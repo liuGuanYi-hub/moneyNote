@@ -69,12 +69,14 @@ function App() {
 
   if (!hydrated) {
     return (
-      <div style={{
-        height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center',
-        background: 'var(--bg-color)', color: 'var(--text-sub)', flexDirection: 'column', gap: 12
-      }}>
-        <i className="fas fa-wallet" style={{ fontSize: 40, color: 'var(--primary-color)' }}></i>
-        <div style={{ fontSize: 14 }}>记账助手</div>
+      <div id="app" style={{ alignItems: 'center', justifyContent: 'center', gap: 12 }}>
+        <div style={{
+          width: 48, height: 48, borderRadius: 16, background: 'var(--pb-mint)',
+          color: 'var(--pb-ink)', display: 'grid', placeItems: 'center', fontSize: 20
+        }}>
+          <i className="fas fa-wallet"></i>
+        </div>
+        <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--pb-muted)' }}>记账助手</div>
       </div>
     );
   }

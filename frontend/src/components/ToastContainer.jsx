@@ -6,10 +6,16 @@ const ToastContainer = () => {
 
   if (toasts.length === 0) return null;
 
-  const bgColor = {
-    success: '#4CAF50',
-    error: '#f44336',
-    info: '#2196F3',
+  const badgeIcon = {
+    success: 'fa-check',
+    error: 'fa-circle-exclamation',
+    info: 'fa-sparkles',
+  };
+
+  const badgeColor = {
+    success: '#6ee7b7',
+    error: '#fda4af',
+    info: '#ddd6fe',
   };
 
   return (
@@ -29,26 +35,28 @@ const ToastContainer = () => {
           key={t.id}
           onClick={() => removeToast(t.id)}
           style={{
-            background: bgColor[t.type] || '#333',
-            color: 'white',
-            padding: '12px 20px',
-            borderRadius: '8px',
-            boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
-            fontSize: '14px',
-            fontWeight: '500',
+            background: '#121417',
+            color: '#ffffff',
+            padding: '10px 16px',
+            borderRadius: '999px',
+            boxShadow: '0 14px 28px -10px rgba(18, 20, 23, 0.38)',
+            fontSize: '13px',
+            fontWeight: '600',
             cursor: 'pointer',
-            animation: 'toastIn 0.3s ease-out',
-            whiteSpace: 'pre-wrap',
-            textAlign: 'center',
+            animation: 'toastIn 0.28s cubic-bezier(0.34, 1.56, 0.64, 1)',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '8px',
           }}
         >
-          {t.message}
+          <i className={`fas ${badgeIcon[t.type] || 'fa-circle-info'}`} style={{ color: badgeColor[t.type] || '#fff' }}></i>
+          <span>{t.message}</span>
         </div>
       ))}
       <style>{`
         @keyframes toastIn {
-          from { opacity: 0; transform: translateY(-20px); }
-          to { opacity: 1; transform: translateY(0); }
+          from { opacity: 0; transform: translateY(-14px) scale(0.94); }
+          to { opacity: 1; transform: translateY(0) scale(1); }
         }
       `}</style>
     </div>

@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiFetch } from '../services/api';
 import { formatDate, formatAmount } from '../utils/format';
+import { useAuthStore } from '../stores/authStore';
 import { useCategoryStore } from '../stores/categoryStore';
 import { useAppStore } from '../stores/appStore';
 import { toast } from '../stores/toastStore';
@@ -9,261 +10,520 @@ import { SkeletonRecordRow } from '../components/Skeleton';
 import EmptyState from '../components/EmptyState';
 import confetti from 'canvas-confetti';
 
+const AI_PRESETS = [
+  '今天早高峰打车花了 24.5 元',
+  '在瑞幸买了两杯咖啡 38 元',
+  '订阅开发工具月卡 68 元',
+];
+
+const PASTEL_TONES = ['is-mint', 'is-lilac', 'is-butter'];
+
 const Home = () => {
-    const categories = useCategoryStore(s => ({ expense: s.expense, income: s.income }));
-    const refreshSignal = useAppStore(s => s.refreshSignal);
-    const currentDate = useAppStore(s => s.currentDate);
-    const setCurrentDate = useAppStore(s => s.setCurrentDate);
-    const triggerRefresh = useAppStore(s => s.triggerRefresh);
-    const navigate = useNavigate();
+  const user = useAuthStore(s => s.user);
+  const isDemo = useAuthStore(s => s.isDemo);
+  const expenseCategories = useCategoryStore(s => s.expense);
+  const incomeCategories = useCategoryStore(s => s.income);
+  const refreshSignal = useAppStore(s => s.refreshSignal);
+  const currentDate = useAppStore(s => s.currentDate);
+  const setCurrentDate = useAppStore(s => s.setCurrentDate);
+  const triggerRefresh = useAppStore(s => s.triggerRefresh);
+  const navigate = useNavigate();
 
-    const [stats, setStats] = useState({ totalExpense: 0, totalIncome: 0, balance: 0 });
-    const [records, setRecords] = useState([]);
-    const [budgetProgress, setBudgetProgress] = useState([]);
-    const [loading, setLoading] = useState(false);
-    const [showMonthPicker, setShowMonthPicker] = useState(false);
-    const [pickerYear, setPickerYear] = useState(new Date().getFullYear());
+  const [stats, setStats] = useState({ totalExpense: 0, totalIncome: 0, balance: 0 });
+  const [records, setRecords] = useState([]);
+  const [budgetProgress, setBudgetProgress] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [filterType, setFilterType] = useState('all'); // 'all' | 'expense' | 'income'
+  const [showMonthPicker, setShowMonthPicker] = useState(false);
+  const [pickerYear, setPickerYear] = useState(new Date().getFullYear());
+  const [actionRecord, setActionRecord] = useState(null);
 
-    const year = currentDate.getFullYear();
-    const month = currentDate.getMonth() + 1;
+  // AI Quick Entry Modal state
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiText, setAiText] = useState('');
+  const [aiParsing, setAiParsing] = useState(false);
+  const [aiDraft, setAiDraft] = useState(null);
 
-    const categoryMap = useMemo(() => {
-        const map = {};
-        [...categories.expense, ...categories.income].forEach(cat => {
-            map[cat.id] = cat;
-        });
-        return map;
-    }, [categories]);
+  const year = currentDate.getFullYear();
+  const month = currentDate.getMonth() + 1;
 
-    useEffect(() => {
-        loadData();
-    }, [year, month, refreshSignal]);
+  const categoryMap = useMemo(() => {
+    const map = {};
+    [...expenseCategories, ...incomeCategories].forEach(cat => {
+      map[cat.id] = cat;
+    });
+    return map;
+  }, [expenseCategories, incomeCategories]);
 
-    const loadData = async () => {
-        setLoading(true);
-        try {
-            const monthStr = String(month).padStart(2, '0');
-            const lastDay = new Date(year, month, 0).getDate();
-            const startDate = `${year}-${monthStr}-01`;
-            const endDate = `${year}-${monthStr}-${lastDay}`;
+  useEffect(() => {
+    loadData();
+  }, [year, month, refreshSignal]);
 
-            const monthLabel = `${year}-${monthStr}`;
-            const [rawRecords, monthlyStats, budgetData] = await Promise.all([
-                apiFetch(`/records?startDate=${startDate}&endDate=${endDate}`, { auth: true }),
-                apiFetch(`/statistics/monthly-overview?year=${year}&month=${month}`, { auth: true }),
-                apiFetch(`/budgets/progress?month=${monthLabel}`, { auth: true })
-            ]);
+  const loadData = async () => {
+    setLoading(true);
+    try {
+      const monthStr = String(month).padStart(2, '0');
+      const lastDay = new Date(year, month, 0).getDate();
+      const startDate = `${year}-${monthStr}-01`;
+      const endDate = `${year}-${monthStr}-${lastDay}`;
+      const monthLabel = `${year}-${monthStr}`;
 
-            setRecords(rawRecords || []);
-            setStats(monthlyStats || { totalExpense: 0, totalIncome: 0, balance: 0 });
-            setBudgetProgress(budgetData || []);
-        } catch (e) {
-            console.error('Failed to load home data', e);
-        } finally {
-            setLoading(false);
-        }
+      const [rawRecords, monthlyStats, budgetData] = await Promise.all([
+        apiFetch(`/records?startDate=${startDate}&endDate=${endDate}`, { auth: true }),
+        apiFetch(`/statistics/monthly-overview?year=${year}&month=${month}`, { auth: true }),
+        apiFetch(`/budgets/progress?month=${monthLabel}`, { auth: true })
+      ]);
+
+      setRecords(rawRecords || []);
+      setStats(monthlyStats || { totalExpense: 0, totalIncome: 0, balance: 0 });
+      setBudgetProgress(budgetData || []);
+    } catch (e) {
+      console.error('Failed to load home data', e);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleDeleteRecord = async (record) => {
+    try {
+      await apiFetch(`/records/${record.id}`, { method: 'DELETE', auth: true });
+      toast.success('已移入回收站');
+      setActionRecord(null);
+      triggerRefresh();
+    } catch (e) {
+      toast.error('删除失败: ' + e.message);
+    }
+  };
+
+  const handleAiParse = async () => {
+    if (!aiText.trim()) return toast.error('请输入消费描述');
+    setAiParsing(true);
+    setAiDraft(null);
+    try {
+      const aiData = await apiFetch('/ai/parse', {
+        method: 'POST',
+        body: { text: aiText.trim() },
+        auth: true,
+      });
+      setAiDraft(aiData);
+    } catch (e) {
+      toast.error('AI 解析失败: ' + e.message);
+    } finally {
+      setAiParsing(false);
+    }
+  };
+
+  const handleAiConfirm = async () => {
+    if (!aiDraft) return;
+    const pool = aiDraft.type === 'income' ? incomeCategories : expenseCategories;
+    const fallbackPool = pool.length ? pool : [...expenseCategories, ...incomeCategories];
+    const targetCat =
+      fallbackPool.find(
+        c => c.name.includes(aiDraft.category) || String(aiDraft.category).includes(c.name)
+      ) || fallbackPool[0];
+    if (!targetCat) return toast.error('未找到可用分类');
+
+    try {
+      await apiFetch('/records', {
+        method: 'POST',
+        auth: true,
+        body: {
+          categoryId: targetCat.id,
+          amount: parseFloat(aiDraft.amount),
+          type: aiDraft.type || 'expense',
+          remark: `${aiDraft.remark || aiText.trim()} · AI`,
+          recordDate: new Date().toISOString().split('T')[0],
+        },
+      });
+      confetti({ particleCount: 90, spread: 70, origin: { y: 0.7 } });
+      toast.success('已智能入账');
+      setAiOpen(false);
+      setAiText('');
+      setAiDraft(null);
+      triggerRefresh();
+    } catch (e) {
+      toast.error('入账失败: ' + e.message);
+    }
+  };
+
+  // Dynamic 6-day pill bars for mint card
+  const trendBars = useMemo(() => {
+    const dayTotals = {};
+    records
+      .filter(r => r.type === 'expense')
+      .forEach(r => {
+        dayTotals[r.recordDate] = (dayTotals[r.recordDate] || 0) + parseFloat(r.amount || 0);
+      });
+
+    const days = [];
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date();
+      d.setDate(d.getDate() - i);
+      const ymd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const label = i === 0 ? '今天' : `${d.getMonth() + 1}/${d.getDate()}`;
+      days.push({ ymd, label, amount: dayTotals[ymd] || 0 });
+    }
+    const maxVal = Math.max(...days.map(d => d.amount), 1);
+    const avgVal = days.reduce((s, d) => s + d.amount, 0) / 6;
+    return {
+      avg: avgVal,
+      items: days.map(d => ({
+        ...d,
+        heightPct: d.amount > 0 ? Math.max(30, Math.round((d.amount / maxVal) * 100)) : 26,
+        isHighlight: d.amount >= avgVal && d.amount > 0,
+      })),
     };
+  }, [records]);
 
-    const handleRecordClick = async (record) => {
-        const action = confirm('选择操作：\n确定 = 删除记录\n取消 = 编辑记录') ? 'delete' : 'edit';
-        if (action === 'delete') {
-            if (!confirm('确定要删除这条记录吗？删除后可在回收站恢复。')) return;
-            try {
-                await apiFetch(`/records/${record.id}`, { method: 'DELETE', auth: true });
-                toast.success('已删除，可在回收站恢复');
-                triggerRefresh();
-            } catch (e) { toast.error('删除失败: ' + e.message); }
-        } else {
-            useAppStore.getState().setEditingRecord(record);
-            navigate('/edit-record/' + record.id);
-        }
-    };
+  const filteredRecords = useMemo(() => {
+    if (filterType === 'all') return records;
+    return records.filter(r => r.type === filterType);
+  }, [records, filterType]);
 
-    const aiRecord = async () => {
-        const text = prompt("🤖 AI 记账助手已就绪\n\n请输入你的消费（支持口语化）：\n例如：今天打车去公司花了 35 元", "昨天买了两杯瑞幸咖啡，一共 38 块");
-        if (!text) return;
+  const groupedRecords = useMemo(() => {
+    const grouped = {};
+    filteredRecords.forEach(record => {
+      const dateKey = record.recordDate;
+      if (!grouped[dateKey]) grouped[dateKey] = [];
+      grouped[dateKey].push(record);
+    });
+    return Object.entries(grouped).sort((a, b) => new Date(b[0]) - new Date(a[0]));
+  }, [filteredRecords]);
 
-        try {
-            const loadingOverlay = document.createElement('div');
-            loadingOverlay.innerHTML = '<div style="position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:rgba(0,0,0,0.8);color:white;padding:20px;border-radius:10px;z-index:9999;"><i class="fas fa-spinner fa-spin"></i> AI 正在思考中...</div>';
-            document.body.appendChild(loadingOverlay);
+  const handleSelectMonth = (m) => {
+    setCurrentDate(new Date(pickerYear, m - 1, 1));
+    setShowMonthPicker(false);
+  };
 
-            const aiData = await apiFetch('/ai/parse', { method: 'POST', body: { text: text }, auth: true });
-            document.body.removeChild(loadingOverlay);
+  const balanceNum = parseFloat(stats.balance || 0);
+  const balanceAbs = Math.abs(balanceNum).toFixed(2);
+  const [balInt, balDec] = balanceAbs.split('.');
+  const totalBudget = budgetProgress.reduce((s, b) => s + parseFloat(b.budgetAmount || 0), 0);
+  const totalBudgetSpent = budgetProgress.reduce((s, b) => s + parseFloat(b.spent || 0), 0);
+  const budgetPct = totalBudget > 0 ? Math.min(100, (totalBudgetSpent / totalBudget) * 100) : 0;
+  const isOverBudget = totalBudget > 0 && totalBudgetSpent > totalBudget;
 
-            const confirmText = `💡 AI 识别结果：\n\n💰 金额：¥${aiData.amount}\n📂 分类：${aiData.category}\n📝 备注：${aiData.remark}\n\n✅ 准确无误，立即入账？`;
+  return (
+    <div id="page-home" className="page">
+      {/* Top Greeting & Month Selector */}
+      <div className="pb-header">
+        <div>
+          <div className="pb-title">Hey, {user?.nickname || user?.username || '朋友'}!</div>
+          <div className="pb-sub">
+            {isDemo ? '本地演示模式 · ' : ''}
+            {isOverBudget ? '本月预算已超支，注意控制支出' : '本月预算很健康'}
+          </div>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <button
+            type="button"
+            className="pb-pill-btn"
+            onClick={() => { setPickerYear(year); setShowMonthPicker(true); }}
+          >
+            <span>{year}年{month}月</span>
+            <i className="fas fa-chevron-down" style={{ fontSize: 10 }}></i>
+          </button>
+          <button
+            type="button"
+            className="pb-pill-btn is-dark"
+            onClick={() => { setAiOpen(true); setAiDraft(null); }}
+          >
+            <i className="fas fa-wand-magic-sparkles"></i>
+            <span>AI 快记</span>
+          </button>
+        </div>
+      </div>
 
-            if (confirm(confirmText)) {
-                const targetCat = Object.values(categoryMap).find(c => c.name.includes(aiData.category) || aiData.category.includes(c.name)) || Object.values(categoryMap)[0];
+      {/* Hero Available Balance */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+        <span className="pb-sub">本月结余 ({year}年{month}月)</span>
+        <div className="pb-spread" style={{ alignItems: 'baseline' }}>
+          <div className="t-num" style={{ fontSize: 32, fontWeight: 750, letterSpacing: '-0.04em', lineHeight: 1.1 }}>
+            {balanceNum < 0 ? '-' : ''}¥{Number(balInt).toLocaleString()}
+            <span style={{ opacity: 0.42, fontSize: 22 }}>.{balDec}</span>
+          </div>
+          <div style={{ display: 'flex', gap: 8, fontSize: 12, fontWeight: 650 }}>
+            <span className="t-num" style={{ color: 'var(--pb-emerald)' }}>
+              收 ¥{parseFloat(stats.totalIncome || 0).toFixed(0)}
+            </span>
+            <span className="t-num" style={{ color: 'var(--pb-ink-2)' }}>
+              支 ¥{parseFloat(stats.totalExpense || 0).toFixed(0)}
+            </span>
+          </div>
+        </div>
+      </div>
 
-                const record = {
-                    categoryId: targetCat.id,
-                    amount: parseFloat(aiData.amount),
-                    type: aiData.type || 'expense',
-                    remark: aiData.remark + " 🤖",
-                    recordDate: new Date().toISOString().split('T')[0]
-                };
+      {/* Signature Pastelblock Joined Dual-Pill Action Bar */}
+      <div className="joined-pair">
+        <button type="button" className="joined-btn" onClick={() => navigate('/record')}>
+          <i className="fas fa-plus" style={{ fontSize: 13 }}></i>
+          <span>记一笔</span>
+        </button>
+        <div className="joined-knot" aria-hidden="true">⇄</div>
+        <button type="button" className="joined-btn" onClick={() => navigate('/budgets')}>
+          <i className="fas fa-sliders" style={{ fontSize: 13 }}></i>
+          <span>调预算</span>
+        </button>
+      </div>
 
-                await apiFetch('/records', { method: 'POST', body: record, auth: true });
-                confetti({ particleCount: 150, spread: 80, origin: { y: 0.6 } });
-                triggerRefresh();
-            }
-        } catch (e) {
-            toast.error("AI 大脑开小差了: " + e.message);
-            const overlay = document.querySelector('div[style*="z-index: 9999"]');
-            if (overlay) overlay.remove();
-        }
-    };
-
-    const groupedRecords = useMemo(() => {
-        const grouped = {};
-        records.forEach(record => {
-            const dateKey = record.recordDate;
-            if (!grouped[dateKey]) grouped[dateKey] = [];
-            grouped[dateKey].push(record);
-        });
-        return Object.entries(grouped).sort((a, b) => new Date(b[0]) - new Date(a[0]));
-    }, [records]);
-
-    const handleSelectMonth = (m) => {
-        setCurrentDate(new Date(pickerYear, m - 1, 1));
-        setShowMonthPicker(false);
-    };
-
-    return (
-        <div id="page-home" className="page" style={{ display: 'block' }}>
-            <div className="home-header">
-                <div style={{ textAlign: 'right', marginBottom: '10px' }}>
-                    <button
-                        onClick={aiRecord}
-                        style={{ background: 'var(--white)', border: 'none', padding: '8px 15px', borderRadius: '20px', fontWeight: 'bold', color: 'var(--text-main)', boxShadow: '0 4px 10px rgba(0,0,0,0.1)', cursor: 'pointer', transition: 'all 0.2s', fontSize: '13px' }}
-                    >
-                        <i className="fas fa-robot" style={{ color: '#2196F3', marginRight: '5px', fontSize: '16px' }}></i>AI 语音/文字快记
-                    </button>
-                </div>
-
-                <div className="overview-card" style={{ alignItems: 'center', marginBottom: '20px' }}>
-                    <div className="month-select" onClick={() => { setPickerYear(year); setShowMonthPicker(true); }}>
-                        <span>{year}年{month}月</span>
-                        <i className="fas fa-caret-down" style={{ fontSize: '16px', marginLeft: '8px' }}></i>
-                    </div>
-                    <div style={{ fontSize: '14px', color: 'var(--text-main)' }}>本月结余 <b style={{ fontSize: '18px' }}>{parseFloat(stats.balance || 0).toFixed(2)}</b></div>
-                </div>
-                <div className="overview-card">
-                    <div style={{ background: 'rgba(255,255,255,0.3)', padding: '10px', borderRadius: '8px', flex: 1, marginRight: '10px' }}>
-                        <div style={{ fontSize: '12px', color: 'var(--text-main)' }}>本月支出</div>
-                        <div style={{ fontSize: '16px', fontWeight: 'bold', marginTop: '5px' }}>¥ {parseFloat(stats.totalExpense || 0).toFixed(2)}</div>
-                    </div>
-                    <div style={{ background: 'rgba(255,255,255,0.3)', padding: '10px', borderRadius: '8px', flex: 1 }}>
-                        <div style={{ fontSize: '12px', color: 'var(--text-main)' }}>本月收入</div>
-                        <div style={{ fontSize: '16px', fontWeight: 'bold', marginTop: '5px' }}>¥ {parseFloat(stats.totalIncome || 0).toFixed(2)}</div>
-                    </div>
-                </div>
+      {/* Mint Card: 6-Day Pill Bars Trend */}
+      <div className="pb-mint-card">
+        <div className="pb-spread">
+          <b style={{ fontSize: 14.5 }}>近 6 日支出趋势</b>
+          <span className="pb-tag t-num">日均 ¥{trendBars.avg.toFixed(0)}</span>
+        </div>
+        <div className="pill-bars">
+          {trendBars.items.map(item => (
+            <div key={item.ymd} className="pill-bar-col">
+              <div
+                className={`pill-bar t-num ${item.isHighlight ? '' : 'is-soft'}`}
+                style={{ height: `${item.heightPct}%` }}
+              >
+                {item.amount > 0 ? `¥${Math.round(item.amount)}` : '0'}
+              </div>
+              <span className="pill-bar-label">{item.label}</span>
             </div>
+          ))}
+        </div>
+      </div>
 
-            {/* Budget progress dashboard */}
-            {budgetProgress.length > 0 && (
-              <div className="budget-section">
-                <div className="budget-header">
-                  <span className="title">📊 本月预算</span>
-                  <span className="action" onClick={() => navigate('/budgets')}>管理预算 <i className="fas fa-chevron-right" style={{ fontSize: 10 }}></i></span>
+      {/* Butter Card: Monthly Budget Progress */}
+      {budgetProgress.length > 0 && (
+        <div
+          className="pb-butter-card"
+          style={{ cursor: 'pointer' }}
+          onClick={() => navigate('/budgets')}
+        >
+          <div className="pb-spread">
+            <b style={{ fontSize: 14.5 }}>本月总预算</b>
+            <span className="pb-tag t-num">{budgetPct.toFixed(0)}%</span>
+          </div>
+          <div className="pb-progress-track">
+            <div
+              className={`pb-progress-fill ${isOverBudget ? 'is-over' : ''}`}
+              style={{ width: `${budgetPct}%` }}
+            ></div>
+          </div>
+          <div className="pb-spread" style={{ fontSize: 12, color: 'var(--pb-ink-2)' }}>
+            <span className="t-num">已用 ¥{totalBudgetSpent.toFixed(0)} / ¥{totalBudget.toFixed(0)}</span>
+            <span className="t-num" style={{ fontWeight: 700, color: isOverBudget ? 'var(--pb-danger)' : 'var(--pb-ink)' }}>
+              {isOverBudget
+                ? `超支 ¥${(totalBudgetSpent - totalBudget).toFixed(0)}`
+                : `剩余 ¥${(totalBudget - totalBudgetSpent).toFixed(0)} ›`}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Bills Filter Chips + Feed */}
+      <div className="pb-spread" style={{ marginTop: 2 }}>
+        <b style={{ fontSize: 15 }}>近期账单</b>
+        <div className="pb-chip-row">
+          {[
+            { id: 'all', label: '全部' },
+            { id: 'expense', label: '支出' },
+            { id: 'income', label: '收入' },
+          ].map(chip => (
+            <button
+              key={chip.id}
+              type="button"
+              className={`pb-chip ${filterType === chip.id ? 'is-active' : ''}`}
+              onClick={() => setFilterType(chip.id)}
+            >
+              {chip.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="record-list">
+        {loading && records.length === 0 ? (
+          <div>
+            {[...Array(4)].map((_, i) => <SkeletonRecordRow key={i} />)}
+          </div>
+        ) : groupedRecords.length === 0 ? (
+          <EmptyState
+            icon="fa-box-open"
+            title={`${year}年${month}月 暂无记录`}
+            description="点击底部中间 + 按钮，或用上方 AI 快记新增一笔"
+          />
+        ) : (
+          <div className="pb-bills-box">
+            {groupedRecords.map(([date, dayRecords]) => {
+              const dayTotal = dayRecords.reduce(
+                (sum, r) => sum + (r.type === 'expense' ? parseFloat(r.amount) : 0),
+                0
+              );
+              return (
+                <div key={date}>
+                  <div className="day-header">
+                    <span>{formatDate(date)}</span>
+                    <span className="t-num">支 ¥{dayTotal.toFixed(2)}</span>
+                  </div>
+                  {dayRecords.map((record, idx) => {
+                    const cat = categoryMap[record.categoryId] || { icon: 'fa-circle', name: '未知' };
+                    const tone = PASTEL_TONES[(record.categoryId + idx) % PASTEL_TONES.length];
+                    return (
+                      <div
+                        key={record.id}
+                        className="record-item"
+                        onClick={() => setActionRecord(record)}
+                      >
+                        <div className={`cat-icon ${tone}`}>
+                          <i className={`fas ${cat.icon}`}></i>
+                        </div>
+                        <div className="record-info">
+                          <div className="record-title">{cat.name}</div>
+                          <div className="record-remark">{record.remark || '点击编辑或删除'}</div>
+                        </div>
+                        <div className={`record-amount ${record.type === 'income' ? 'is-income' : ''}`}>
+                          {formatAmount(record.amount, record.type)}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-                {(() => {
-                  const totalBudget = budgetProgress.reduce((s, b) => s + parseFloat(b.budgetAmount || 0), 0);
-                  const totalSpent = budgetProgress.reduce((s, b) => s + parseFloat(b.spent || 0), 0);
-                  const pct = totalBudget > 0 ? Math.min(100, (totalSpent / totalBudget) * 100) : 0;
-                  const isOver = totalSpent > totalBudget;
-                  return (
-                    <>
-                      <div className="budget-progress-bg">
-                        <div className={`budget-progress-bar ${isOver ? 'over-budget' : ''}`} style={{ width: `${pct}%` }}></div>
-                      </div>
-                      <div className="budget-progress-text">
-                        <span>{isOver ? `超支 ¥${(totalSpent - totalBudget).toFixed(0)}` : `剩余 ¥${(totalBudget - totalSpent).toFixed(0)}`}</span>
-                        <span>{pct.toFixed(0)}%</span>
-                      </div>
-                    </>
-                  );
-                })()}
-                {/* Top overspent categories */}
-                {budgetProgress.filter(b => b.percentage > 80).slice(0, 3).map(b => {
-                  const cat = categories.expense.find(c => c.id === b.categoryId);
-                  return (
-                    <div key={b.categoryId} style={{ display: 'flex', alignItems: 'center', marginTop: 10, fontSize: 13 }}>
-                      <i className={`fas ${cat?.icon || 'fa-circle'}`} style={{ color: b.percentage > 100 ? 'var(--danger-color)' : 'var(--warning-color)', marginRight: 8, width: 16 }}></i>
-                      <span style={{ flex: 1, color: 'var(--text-main)' }}>{cat?.name || '未知'}</span>
-                      <span style={{ color: b.percentage > 100 ? 'var(--danger-color)' : 'var(--text-sub)', fontWeight: 500 }}>
-                        {b.percentage.toFixed(0)}%
-                      </span>
-                    </div>
-                  );
-                })}
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Month Picker Sheet */}
+      {showMonthPicker && (
+        <div id="month-picker-overlay" className="pb-sheet-backdrop" onClick={() => setShowMonthPicker(false)}>
+          <div className="pb-sheet" onClick={e => e.stopPropagation()}>
+            <div className="year-control">
+              <div className="year-btn" onClick={() => setPickerYear(y => y - 1)}>
+                <i className="fas fa-chevron-left"></i>
+              </div>
+              <div>{pickerYear}年</div>
+              <div className="year-btn" onClick={() => setPickerYear(y => y + 1)}>
+                <i className="fas fa-chevron-right"></i>
+              </div>
+            </div>
+            <div className="year-grid">
+              {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(m => (
+                <div
+                  key={m}
+                  className={`month-item ${pickerYear === year && m === month ? 'active' : ''}`}
+                  onClick={() => handleSelectMonth(m)}
+                >
+                  {m}月
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Record Action Sheet */}
+      {actionRecord && (
+        <div className="pb-sheet-backdrop" onClick={() => setActionRecord(null)}>
+          <div className="pb-sheet" onClick={e => e.stopPropagation()}>
+            <div className="pb-spread">
+              <b style={{ fontSize: 16 }}>
+                {(categoryMap[actionRecord.categoryId]?.name || '账单记录')} · {formatAmount(actionRecord.amount, actionRecord.type)}
+              </b>
+              <span className="pb-sub">{actionRecord.recordDate}</span>
+            </div>
+            <p className="pb-sub">{actionRecord.remark || '暂无备注'}</p>
+            <button
+              type="button"
+              className="btn-block"
+              onClick={() => {
+                useAppStore.getState().setEditingRecord(actionRecord);
+                const id = actionRecord.id;
+                setActionRecord(null);
+                navigate('/edit-record/' + id);
+              }}
+            >
+              <i className="fas fa-pen"></i> 编辑这条记录
+            </button>
+            <button
+              type="button"
+              className="btn-block is-outline"
+              style={{ borderColor: 'var(--pb-danger)', color: 'var(--pb-danger)' }}
+              onClick={() => handleDeleteRecord(actionRecord)}
+            >
+              <i className="fas fa-trash-alt"></i> 移入回收站
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* AI Quick Entry Sheet (with ScreenBench ai-thought-pill) */}
+      {aiOpen && (
+        <div className="pb-sheet-backdrop" onClick={() => !aiParsing && setAiOpen(false)}>
+          <div className="pb-sheet" onClick={e => e.stopPropagation()}>
+            <div className="pb-spread">
+              <b style={{ fontSize: 17 }}>AI 语音 / 自然语言快记</b>
+              <button type="button" className="pb-icon-btn" onClick={() => setAiOpen(false)}>
+                <i className="fas fa-xmark"></i>
+              </button>
+            </div>
+            <div className="pb-chip-row">
+              {AI_PRESETS.map(p => (
+                <button
+                  key={p}
+                  type="button"
+                  className="pb-chip"
+                  style={{ fontSize: 11.5, height: 30 }}
+                  onClick={() => { setAiText(p); setAiDraft(null); }}
+                >
+                  {p}
+                </button>
+              ))}
+            </div>
+            <input
+              type="text"
+              className="pb-input"
+              placeholder="例如：昨天买咖啡花了 38 元"
+              value={aiText}
+              onChange={e => setAiText(e.target.value)}
+              onKeyDown={e => e.key === 'Enter' && handleAiParse()}
+            />
+
+            {aiParsing && (
+              <div style={{ display: 'flex', justifyContent: 'center', padding: '4px 0' }}>
+                <div className="sb-atp">
+                  <div className="sb-atp-in">
+                    <span className="sb-atp-dot"></span>
+                    <span>AI 正在识别金额与分类…</span>
+                  </div>
+                </div>
               </div>
             )}
 
-            <div className="record-list">
-                {loading && records.length === 0 ? (
-                    <div style={{ padding: '0 15px' }}>
-                        {[...Array(5)].map((_, i) => <SkeletonRecordRow key={i} />)}
-                    </div>
-                ) : groupedRecords.length === 0 ? (
-                    <EmptyState
-                        icon="fa-box-open"
-                        title={`${year}年${month}月 暂无记账记录`}
-                        description="点击下方 + 号记下第一笔吧"
-                    />
-                ) : (
-                    groupedRecords.map(([date, dayRecords]) => {
-                        const dayTotal = dayRecords.reduce((sum, r) => sum + (r.type === 'expense' ? parseFloat(r.amount) : 0), 0);
-                        return (
-                            <div key={date}>
-                                <div className="day-header">
-                                    <span>{formatDate(date)}</span>
-                                    <span>支 {dayTotal.toFixed(2)}</span>
-                                </div>
-                                {dayRecords.map(record => {
-                                    const cat = categoryMap[record.categoryId] || { icon: 'fa-circle', name: '未知' };
-                                    return (
-                                        <div key={record.id} className="record-item" onClick={() => handleRecordClick(record)}>
-                                            <div className="cat-icon"><i className={`fas ${cat.icon}`}></i></div>
-                                            <div className="record-info">
-                                                <div>{cat.name}</div>
-                                                <div style={{ fontSize: '12px', color: 'var(--text-sub)' }}>{record.remark || '无备注'}</div>
-                                            </div>
-                                            <div className="record-amount" style={{ color: record.type === 'expense' ? 'var(--text-main)' : 'var(--success-color)' }}>{formatAmount(record.amount, record.type)}</div>
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                        );
-                    })
-                )}
-            </div>
-
-            {showMonthPicker && (
-                <div id="month-picker-overlay" className="month-picker-overlay" onClick={() => setShowMonthPicker(false)}>
-                    <div className="month-picker-body" onClick={e => e.stopPropagation()}>
-                        <div className="year-control">
-                            <div className="year-btn" onClick={() => setPickerYear(y => y - 1)}><i className="fas fa-chevron-left"></i></div>
-                            <div>{pickerYear}年</div>
-                            <div className="year-btn" onClick={() => setPickerYear(y => y + 1)}><i className="fas fa-chevron-right"></i></div>
-                        </div>
-                        <div className="year-grid">
-                            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(m => (
-                                <div
-                                    key={m}
-                                    className={`month-item ${pickerYear === year && m === month ? 'active' : ''}`}
-                                    onClick={() => handleSelectMonth(m)}
-                                >
-                                    {m}月
-                                </div>
-                            ))}
-                        </div>
-                    </div>
+            {aiDraft && !aiParsing && (
+              <div className="pb-mint-card" style={{ gap: 6 }}>
+                <div className="pb-spread">
+                  <span className="pb-tag">{aiDraft.category}</span>
+                  <b className="t-num" style={{ fontSize: 20 }}>¥{parseFloat(aiDraft.amount).toFixed(2)}</b>
                 </div>
+                <span className="pb-sub" style={{ color: 'var(--pb-ink-2)' }}>{aiDraft.remark}</span>
+              </div>
             )}
+
+            {!aiDraft ? (
+              <button type="button" className="btn-block" onClick={handleAiParse} disabled={aiParsing}>
+                {aiParsing ? '正在识别...' : '智能解析'}
+              </button>
+            ) : (
+              <div style={{ display: 'flex', gap: 10 }}>
+                <button type="button" className="btn-block is-outline" style={{ flex: 1 }} onClick={() => setAiDraft(null)}>
+                  重新识别
+                </button>
+                <button type="button" className="btn-block" style={{ flex: 1 }} onClick={handleAiConfirm}>
+                  确认入账
+                </button>
+              </div>
+            )}
+          </div>
         </div>
-    );
+      )}
+    </div>
+  );
 };
 
 export default Home;
